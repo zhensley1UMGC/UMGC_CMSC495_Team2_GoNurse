@@ -70,6 +70,7 @@ export default function App() {
   const [user, setUser] = useState('nurse');
   const userRef = useRef('nurse');
   const identityVersion = useRef(0);
+  const renderIdentityVersion = identityVersion.current;
   const [activeTab, setActiveTab] = useState('profile');
   const tabRefs = useRef({});
   const navigationRef = useRef(null);
@@ -321,25 +322,38 @@ export default function App() {
 
   // Shared success and error handling.
   async function run(action, success) {
+    const identity = user;
+    const version = identityVersion.current;
+    if (identity !== userRef.current) return;
+
     setFailure('');
     setNotice('');
 
     try {
       await action();
+      if (identity !== userRef.current || version !== identityVersion.current) return;
       if (success) {
         setNotice(success);
       }
     } catch (error) {
-      setFailure(error.message);
+      if (identity === userRef.current && version === identityVersion.current) {
+        setFailure(error.message);
+      }
     }
   }
 
   // Refresh opportunities and support requests.
   async function refresh() {
+    const identity = user;
+    const version = renderIdentityVersion;
+    if (identity !== userRef.current || version !== identityVersion.current) return;
+
     const [list, support] = await Promise.all([
       api('/opportunities'),
       api('/support-requests'),
     ]);
+
+    if (identity !== userRef.current || version !== identityVersion.current) return;
 
     setOpportunities(list.items);
     setRequests(support.items);

@@ -67,8 +67,12 @@ function initialFetch() {
 
 function deferred() {
   let resolve;
-  const promise = new Promise(done => { resolve = done; });
-  return { promise, resolve };
+  let reject;
+  const promise = new Promise((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
 }
 
 describe('Section navigation', () => {
@@ -774,6 +778,136 @@ describe('Navigator conversations', () => {
     await act(async () => lookup.resolve(jsonResponse(opportunity)));
     expect(screen.getByRole('tab', { name: 'My profile' }).getAttribute('aria-selected')).toBe('true');
     expect(document.getElementById('opportunity-outside-page')).toBeNull();
+  });
+
+  it.each(['results', 'errors'])('ignores stale refresh %s after switching identities', async outcome => {
+    const refreshedOpportunities = deferred();
+    const refreshedRequests = deferred();
+    const originalListing = {
+      id: 'listing', title: 'Original listing', description: 'An opportunity.',
+      category: 'project', status: 'open', required_skills: [],
+    };
+    const freshListing = {
+      id: 'fresh-listing', title: 'Fresh listing', description: 'A current opportunity.',
+      category: 'project', status: 'open', required_skills: [],
+    };
+    const staleListing = {
+      id: 'stale-listing', title: 'Stale listing', description: 'An outdated opportunity.',
+      category: 'project', status: 'open', required_skills: [],
+    };
+    const originalRequest = {
+      id: 'original-request', subject: 'Original request', description: 'A request.',
+      status: 'open', response: null,
+    };
+    const freshRequest = {
+      id: 'fresh-request', subject: 'Fresh request', description: 'A current request.',
+      status: 'open', response: null,
+    };
+    const staleRequest = {
+      id: 'stale-request', subject: 'Stale request', description: 'An outdated request.',
+      status: 'open', response: null,
+    };
+    let adminOpportunityReads = 0;
+    let adminRequestReads = 0;
+    const fetch = vi.fn((url, options = {}) => {
+      const identity = options.headers?.['X-Demo-User'];
+
+      if (url.endsWith('/opportunities')) {
+        if (identity !== 'admin') return Promise.resolve(jsonResponse({ items: [] }));
+        adminOpportunityReads += 1;
+        if (adminOpportunityReads === 2) return refreshedOpportunities.promise;
+        return Promise.resolve(jsonResponse({
+          items: [adminOpportunityReads === 1 ? originalListing : freshListing],
+        }));
+      }
+      if (url.endsWith('/support-requests')) {
+        if (identity !== 'admin') return Promise.resolve(jsonResponse({ items: [] }));
+        adminRequestReads += 1;
+        if (adminRequestReads === 2) return refreshedRequests.promise;
+        return Promise.resolve(jsonResponse({
+          items: [adminRequestReads === 1 ? originalRequest : freshRequest],
+        }));
+      }
+      if (url.endsWith('/opportunities/listing') && options.method === 'PUT') {
+        return Promise.resolve(jsonResponse({}));
+      }
+      if (url.endsWith('/profile/options') || url.endsWith('/opportunities/options')) {
+        return Promise.resolve(profileOptionsResponse());
+      }
+      if (url.endsWith('/profile') && options.method === undefined) {
+        return Promise.resolve(profileResponse());
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Demo identity'), { target: { value: 'admin' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close listing' }));
+    await waitFor(() => {
+      expect(adminOpportunityReads).toBe(2);
+      expect(adminRequestReads).toBe(2);
+    });
+
+    const identity = screen.getByLabelText('Demo identity');
+    fireEvent.change(identity, { target: { value: 'nurse' } });
+    await screen.findByRole('checkbox', { name: 'Mentoring' });
+    fireEvent.change(identity, { target: { value: 'admin' } });
+    expect(await screen.findByRole('heading', { name: 'Fresh listing' })).toBeTruthy();
+
+    if (outcome === 'errors') {
+      await act(async () => {
+        refreshedOpportunities.reject(new Error('Stale refresh failed.'));
+        refreshedRequests.resolve(jsonResponse({ items: [staleRequest] }));
+      });
+    } else {
+      await act(async () => {
+        refreshedOpportunities.resolve(jsonResponse({ items: [staleListing] }));
+        refreshedRequests.resolve(jsonResponse({ items: [staleRequest] }));
+      });
+    }
+
+    expect(screen.getByRole('heading', { name: 'Fresh listing' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Stale listing' })).toBeNull();
+    selectSection('Support request review');
+    expect(screen.getByRole('heading', { name: 'Fresh request' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Stale request' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Listing status updated.')).toBeNull();
+  });
+
+  it('does not refresh an old action after switching away and back before the action completes', async () => {
+    const update = deferred();
+    const listing = {
+      id: 'listing', title: 'Current listing', description: 'An opportunity.',
+      category: 'project', status: 'open', required_skills: [],
+    };
+    const fetch = vi.fn((url, options = {}) => {
+      if (url.endsWith('/opportunities/listing') && options.method === 'PUT') return update.promise;
+      if (url.endsWith('/opportunities')) return Promise.resolve(jsonResponse({ items: [listing] }));
+      if (url.endsWith('/support-requests')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/profile/options') || url.endsWith('/opportunities/options')) {
+        return Promise.resolve(profileOptionsResponse());
+      }
+      if (url.endsWith('/profile') && options.method === undefined) return Promise.resolve(profileResponse());
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+
+    const identity = screen.getByLabelText('Demo identity');
+    fireEvent.change(identity, { target: { value: 'admin' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close listing' }));
+    fireEvent.change(identity, { target: { value: 'nurse' } });
+    await screen.findByRole('checkbox', { name: 'Mentoring' });
+    fireEvent.change(identity, { target: { value: 'admin' } });
+    await screen.findByRole('button', { name: 'Close listing' });
+    const readsBeforeCompletion = fetch.mock.calls.filter(([url]) => url.endsWith('/opportunities')).length;
+
+    await act(async () => update.resolve(jsonResponse({})));
+
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/opportunities'))).toHaveLength(readsBeforeCompletion);
+    expect(screen.queryByText('Listing status updated.')).toBeNull();
   });
 });
 
