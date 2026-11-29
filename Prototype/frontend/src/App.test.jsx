@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -640,7 +640,7 @@ describe('Profile options integration', () => {
     expect(fetch.mock.calls.some(([url]) => url.endsWith('/profile'))).toBe(false);
   });
 
-  it('loads catalog values, ignores legacy values, and saves only selected arrays', async () => {
+  it('preserves legacy profile values and saves them alongside catalog values', async () => {
     const fetch = vi.fn((url, options = {}) => {
       if (url.endsWith('/opportunities')) return Promise.resolve(jsonResponse({ items: [] }));
       if (url.endsWith('/support-requests')) return Promise.resolve(jsonResponse({ items: [] }));
@@ -648,8 +648,8 @@ describe('Profile options integration', () => {
       if (url.endsWith('/profile') && options.method === 'PUT') return Promise.resolve(jsonResponse({}));
       if (url.endsWith('/profile')) return Promise.resolve(jsonResponse({
         skills: ['mentoring', 'legacy skill'],
-        interests: ['education'],
-        availability: ['weekday_morning'],
+        interests: ['education', 'legacy interest'],
+        availability: ['weekday_morning', 'legacy availability'],
         recommendations_opt_in: true,
       }));
       throw new Error(`Unexpected request: ${url}`);
@@ -658,17 +658,114 @@ describe('Profile options integration', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Mentoring' }).checked).toBe(true));
-    expect(screen.queryByRole('checkbox', { name: 'legacy skill' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'legacy skill' }).checked).toBe(true);
+    expect(screen.getByRole('checkbox', { name: 'legacy interest' }).checked).toBe(true);
+    expect(screen.getByRole('checkbox', { name: 'legacy availability' }).checked).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => {
       const save = fetch.mock.calls.find(([url, options]) =>
         url.endsWith('/profile') && options.method === 'PUT');
       expect(JSON.parse(save[1].body)).toEqual({
-        skills: ['mentoring'],
-        interests: ['education'],
-        availability: ['weekday_morning'],
+        skills: ['mentoring', 'legacy skill'],
+        interests: ['education', 'legacy interest'],
+        availability: ['weekday_morning', 'legacy availability'],
         recommendations_opt_in: true,
+      });
+    });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'legacy skill' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => {
+      const saves = fetch.mock.calls.filter(([url, options]) =>
+        url.endsWith('/profile') && options.method === 'PUT');
+      expect(saves).toHaveLength(2);
+      expect(JSON.parse(saves[1][1].body).skills).toEqual(['mentoring']);
+    });
+  });
+
+  it('blocks profile saves while the initial profile request is pending', async () => {
+    let resolveProfile;
+    const profileRequest = new Promise(resolve => { resolveProfile = resolve; });
+    const fetch = initialFetch();
+    fetch.mockImplementation((url, options = {}) => {
+      if (url.endsWith('/profile') && options.method === 'PUT') return Promise.resolve(jsonResponse({}));
+      if (url.endsWith('/profile') && options.method === undefined) return profileRequest;
+      if (url.endsWith('/opportunities')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/support-requests')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/profile/options')) return Promise.resolve(profileOptionsResponse());
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+    const saveButton = await screen.findByRole('button', { name: 'Save profile' });
+
+    await waitFor(() => expect(fetch.mock.calls.some(([url, options]) =>
+      url.endsWith('/profile') && options.method === undefined)).toBe(true));
+    expect(saveButton.disabled).toBe(true);
+    fireEvent.submit(saveButton.closest('form'));
+    expect(fetch.mock.calls.some(([url, options]) =>
+      url.endsWith('/profile') && options.method === 'PUT')).toBe(false);
+
+    await act(async () => {
+      resolveProfile(profileResponse());
+    });
+    await waitFor(() => expect(saveButton.disabled).toBe(false));
+  });
+
+  it.each(['options', 'profile'])('blocks profile saves after the initial %s request fails', async failedRequest => {
+    const fetch = initialFetch();
+    fetch.mockImplementation((url, options = {}) => {
+      if (url.endsWith('/profile') && options.method === 'PUT') return Promise.resolve(jsonResponse({}));
+      if (url.endsWith('/profile/options')) {
+        return Promise.resolve(failedRequest === 'options'
+          ? jsonResponse({ error: { message: 'Catalog unavailable.' } }, 503)
+          : profileOptionsResponse());
+      }
+      if (url.endsWith('/profile') && options.method === undefined) {
+        return Promise.resolve(failedRequest === 'profile'
+          ? jsonResponse({ error: { message: 'Profile unavailable.' } }, 503)
+          : profileResponse());
+      }
+      if (url.endsWith('/opportunities')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/support-requests')) return Promise.resolve(jsonResponse({ items: [] }));
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+    const saveButton = await screen.findByRole('button', { name: 'Save profile' });
+
+    expect((await screen.findByRole('alert')).textContent).toContain('unavailable.');
+    expect(saveButton.disabled).toBe(true);
+    fireEvent.submit(saveButton.closest('form'));
+    expect(fetch.mock.calls.some(([url, options]) =>
+      url.endsWith('/profile') && options.method === 'PUT')).toBe(false);
+  });
+
+  it('allows a new demo nurse with a missing profile to save after the catalog loads', async () => {
+    const fetch = vi.fn((url, options = {}) => {
+      if (url.endsWith('/opportunities')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/support-requests')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/profile/options')) return Promise.resolve(profileOptionsResponse());
+      if (url.endsWith('/profile') && options.method === 'PUT') return Promise.resolve(jsonResponse({}));
+      if (url.endsWith('/profile')) return Promise.resolve(jsonResponse({}, 404));
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+
+    const saveButton = await screen.findByRole('button', { name: 'Save profile' });
+    await waitFor(() => expect(saveButton.disabled).toBe(false));
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      const save = fetch.mock.calls.find(([url, options]) =>
+        url.endsWith('/profile') && options.method === 'PUT');
+      expect(JSON.parse(save[1].body)).toEqual({
+        skills: [],
+        interests: [],
+        availability: [],
+        recommendations_opt_in: false,
       });
     });
   });

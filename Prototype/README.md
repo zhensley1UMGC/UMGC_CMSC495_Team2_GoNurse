@@ -169,6 +169,9 @@ The SQL uses an idempotent upsert, so rerunning it updates labels/order for
 known values without adding duplicates. The app role is granted read access.
 The same catalog supplies the nurse profile choices and the administrator's
 opportunity creation choices, so matching values use the same canonical strings.
+Existing profile values missing from the catalog remain selected and can be
+removed explicitly. Profile saving is disabled until the profile and catalog
+have loaded successfully; a missing profile can be saved as a new profile.
 
 This is local-development tooling only. Keep the port loopback-bound and use
 synthetic data only; never use production, patient, or real employee data.

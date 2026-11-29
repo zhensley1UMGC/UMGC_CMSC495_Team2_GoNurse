@@ -40,6 +40,7 @@ describe('ProfileView', () => {
       setProfile={vi.fn()}
       onSaveProfile={onSaveProfile}
       onRecommendationsOptOut={vi.fn()}
+      profileReady
     />);
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
@@ -57,6 +58,7 @@ describe('ProfileView', () => {
       setProfile={setProfile}
       onSaveProfile={vi.fn()}
       onRecommendationsOptOut={onRecommendationsOptOut}
+      profileReady
     />);
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Enable recommendations' }));
@@ -78,6 +80,7 @@ describe('ProfileView', () => {
         }}
         onSaveProfile={vi.fn()}
         onRecommendationsOptOut={vi.fn()}
+        profileReady
       />;
     view = render(renderView());
 

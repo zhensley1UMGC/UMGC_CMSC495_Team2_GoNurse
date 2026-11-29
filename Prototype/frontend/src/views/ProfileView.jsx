@@ -9,6 +9,7 @@ export default function ProfileView({
   setProfile,
   onSaveProfile,
   onRecommendationsOptOut,
+  profileReady,
 }) {
   return (
     <section {...panelProps}>
@@ -18,6 +19,7 @@ export default function ProfileView({
 
       <form onSubmit={event => {
         event.preventDefault();
+        if (!profileReady) return;
         onSaveProfile(profile);
       }}>
         {[
@@ -50,7 +52,7 @@ export default function ProfileView({
           Enable recommendations
         </label>
 
-        <button type="submit">Save profile</button>
+        <button type="submit" disabled={!profileReady}>Save profile</button>
       </form>
     </section>
   );

@@ -19,6 +19,20 @@ const MAX_HISTORY_MESSAGES = 10;
 const MAX_HISTORY_CODE_POINTS = 25000;
 const PYTHON_WHITESPACE = '\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
 
+function includeLegacyOptions(options, values) {
+  const includedValues = new Set(options.map(option => option.value));
+  const legacyOptions = [];
+
+  values.forEach(value => {
+    if (!includedValues.has(value)) {
+      includedValues.add(value);
+      legacyOptions.push({ value, label: value });
+    }
+  });
+
+  return [...options, ...legacyOptions];
+}
+
 function normalizeQuestion(value) {
   return value.replace(new RegExp(`^[${PYTHON_WHITESPACE}]+|[${PYTHON_WHITESPACE}]+$`, 'g'), '');
 }
@@ -61,6 +75,7 @@ export default function App({ tabbed = false }) {
 
   const [profile, setProfile] = useState(emptyProfile);
   const [profileOptions, setProfileOptions] = useState(emptyProfileOptions);
+  const [profileReady, setProfileReady] = useState(false);
   const [opportunityOptions, setOpportunityOptions] = useState(null);
   const [savedOptIn, setSavedOptIn] = useState(false);
   const [opportunities, setOpportunities] = useState([]);
@@ -190,6 +205,8 @@ export default function App({ tabbed = false }) {
   }
 
   async function saveProfile(profileDraft) {
+    if (!profileReady || user !== userRef.current) return;
+
     const requestId = ++profileRequestId.current;
     const identity = user;
     setFailure('');
@@ -355,6 +372,7 @@ export default function App({ tabbed = false }) {
     navigatorRequestId.current += 1;
     setProfile(emptyProfile);
     setProfileOptions(emptyProfileOptions);
+    setProfileReady(false);
     setOpportunityOptions(null);
     setSavedOptIn(false);
     setRecommendations([]);
@@ -396,11 +414,11 @@ export default function App({ tabbed = false }) {
               );
             }
 
-            selectedProfile = {
-              ...data,
-              skills: data.skills.filter(value => selectedOptions.skills.some(option => option.value === value)),
-              interests: data.interests.filter(value => selectedOptions.interests.some(option => option.value === value)),
-              availability: data.availability.filter(value => selectedOptions.availability.some(option => option.value === value)),
+            selectedProfile = data;
+            selectedOptions = {
+              skills: includeLegacyOptions(selectedOptions.skills, data.skills),
+              interests: includeLegacyOptions(selectedOptions.interests, data.interests),
+              availability: includeLegacyOptions(selectedOptions.availability, data.availability),
             };
           }
         }
@@ -410,6 +428,7 @@ export default function App({ tabbed = false }) {
           setRequests(support.items);
           setProfile(selectedProfile);
           setProfileOptions(selectedOptions);
+          setProfileReady(user !== 'admin');
           setOpportunityOptions(selectedOpportunityOptions);
           setSavedOptIn(selectedProfile.recommendations_opt_in);
         }
@@ -467,6 +486,7 @@ export default function App({ tabbed = false }) {
             value={user}
             onChange={event => {
               profileRequestId.current += 1;
+              setProfileReady(false);
               clearConversation();
               setNavigatorTargetOpportunityId('');
               setProfileSettingFocusRequested(false);
@@ -541,6 +561,7 @@ export default function App({ tabbed = false }) {
             setProfile={updateProfile}
             onSaveProfile={saveProfile}
             onRecommendationsOptOut={clearConversation}
+            profileReady={profileReady}
           />
         )}
 
