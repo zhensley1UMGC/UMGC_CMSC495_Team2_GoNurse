@@ -558,4 +558,37 @@ describe('Navigator conversations', () => {
     await waitFor(() => expect(document.activeElement.id).toBe(`opportunity-${opportunityId}`));
     expect(fetch).toHaveBeenCalledWith(`/api/v1/opportunities/${opportunityId}`, expect.any(Object));
   });
+  it('preserves support request fields when submission fails', async () => {
+    const fetch = initialFetch();
+    fetch.mockImplementation((url, options = {}) => {
+      if (url.endsWith('/support-requests') && options.method === 'POST') {
+        return Promise.resolve(jsonResponse(
+          { error: { message: 'Support service unavailable.' } },
+          503,
+        ));
+      }
+      if (url.endsWith('/opportunities')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/support-requests')) return Promise.resolve(jsonResponse({ items: [] }));
+      if (url.endsWith('/profile') && options.method === undefined) return Promise.resolve(profileResponse());
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+
+    const subject = await screen.findByLabelText('Subject');
+    const description = screen.getByLabelText('Description');
+
+    fireEvent.change(subject, { target: { value: 'Need assistance' } });
+    fireEvent.change(description, { target: { value: 'Please contact me about my request.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Support service unavailable.');
+    expect(subject.value).toBe('Need assistance');
+    expect(description.value).toBe('Please contact me about my request.');
+    expect(fetch.mock.calls.filter(([url, options]) =>
+      url.endsWith('/support-requests') && options?.method === 'POST',
+    )).toHaveLength(1);
+  });
 });
