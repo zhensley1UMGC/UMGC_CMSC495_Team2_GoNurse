@@ -15,4 +15,15 @@ export default defineConfig({
       },
     },
   },
+  test: {
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{js,jsx}'],
+      exclude: [
+        'src/**/*.test.{js,jsx}',
+        'src/main.jsx',
+      ],
+      reporter: ['text', 'cobertura', 'html'],
+    },
+  },
 });
