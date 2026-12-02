@@ -153,6 +153,26 @@ existing passwords. Removing the volume with
 `docker compose --env-file docker/postgres/.env down -v` permanently deletes the
 local database data; do not use that command as routine shutdown.
 
+The Compose initializer also runs `20-profile-options.sql` after creating
+`gonurse_app`. It creates and seeds the read-only profile option catalog.
+PostgreSQL runs files in `/docker-entrypoint-initdb.d/` only when initializing
+an empty data directory; restarting with an existing volume does not rerun
+these hooks. To safely apply or refresh the catalog against an existing volume,
+run this from the repository root (it does not delete database data):
+
+```powershell
+docker compose --env-file docker/postgres/.env up -d --wait
+docker compose --env-file docker/postgres/.env exec --user postgres -T postgres psql --dbname gonurse_app --set=ON_ERROR_STOP=1 --file=/docker-entrypoint-initdb.d/20-profile-options.sql
+```
+
+The SQL uses an idempotent upsert, so rerunning it updates labels/order for
+known values without adding duplicates. The app role is granted read access.
+The same catalog supplies the nurse profile choices and the administrator's
+opportunity creation choices, so matching values use the same canonical strings.
+Existing profile values missing from the catalog remain selected and can be
+removed explicitly. Profile saving is disabled until the profile and catalog
+have loaded successfully; a missing profile can be saved as a new profile.
+
 This is local-development tooling only. Keep the port loopback-bound and use
 synthetic data only; never use production, patient, or real employee data.
 
@@ -212,11 +232,11 @@ npm run dev
 Open the localhost URL printed by Vite. Choose Nurse 1, save an opted-in
 profile with `mentoring` and `weekday_morning`, then generate recommendations.
 Choose Administrator to create listings and respond to support requests.
-For an alternative interface showing the same sections one at a time, open
-`/tabbed.html` on that same localhost URL. The original grid interface remains
-available at `/`; both interfaces share the view components in `frontend/src/views`,
-the same local API, and demo data. Switching tabs keeps unfinished form drafts
-while the page remains open.
+The main page shows one section at a time. Use tabs above 600 CSS pixels or
+the labeled section selector at 600 pixels and below. Nurses start in My
+profile; administrators start in Opportunities. Switching sections preserves
+unfinished drafts while the page remains open, subject to the existing demo
+identity-change behavior. Drafts and section selection are not saved on reload.
 The API documentation is available at `http://127.0.0.1:8000/docs`; API calls
 require an `X-Demo-User` header of `nurse`, `nurse2`, or `admin`.
 
@@ -282,6 +302,26 @@ The FastAPI application is assembled in `backend/app/main.py`. Request models
 are in `backend/app/schemas.py`, endpoints are grouped under
 `backend/app/routers/`, and reusable matching and Navigator logic lives in
 `backend/app/services/`.
+
+## Manual synthetic ranking benchmark
+
+The backend includes a manual, synthetic-data-only benchmark comparing the live
+deterministic ranker with embedding and fixed hybrid candidates. It does not
+change live ranking behavior and is not run by CI. See
+[the benchmark guide](backend/benchmarks/README.md) for the rubric, limitations,
+and setup. From `Prototype/backend`, install the optional lock alongside the
+normal backend requirements, then run `python -m benchmarks.run`.
+
+The benchmark sends only checked-in synthetic text to an explicitly configured
+OpenAI-compatible embeddings endpoint. Its separate settings are
+`GONURSE_EMBEDDING_BASE_URL`, `GONURSE_EMBEDDING_MODEL`,
+`GONURSE_EMBEDDING_API_KEY`, and `GONURSE_EMBEDDING_TIMEOUT_SECONDS`. A complete
+run also requires a dedicated local PostgreSQL database with pgvector already
+installed, `GONURSE_BENCHMARK_DATABASE_URL` pointing only to that database, and the explicit
+`GONURSE_BENCHMARK_ALLOW_SCHEMA_CREATE=YES` confirmation. Cached vectors and
+timestamped result files are written under ignored `.benchmark-cache/` and
+`.benchmark-results/` directories. Configure benchmark settings in the backend
+`.env` or process environment; process values take precedence.
 
 ## AI provider client
 
