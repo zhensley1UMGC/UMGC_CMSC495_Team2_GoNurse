@@ -41,13 +41,7 @@ on wider screens and a section selector on narrow screens.
 
 **Important limitations:**
 
-- Matching and Career Navigator use deterministic rules; a functional AI
-  feature has not yet been implemented.
-- Demo identities are client-selected and are not real authentication. The
-  prototype is for local use only, not production or network exposure.
-- Auditing is minimal; external database integration is not implemented.
-- Do not use patient records, real employee information, or other sensitive
-  data.
+- Opportunity recommendations in the current prototype use deterministic rules. The separate synthetic benchmark compares deterministic, embedding-based, and hybrid ranking approaches; its results do not affect live recommendations.
 
 See the [prototype README](Prototype/README.md) for Windows setup instructions,
 tests, CI and release-candidate downloads, matching rules, and known
