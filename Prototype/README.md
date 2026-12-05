@@ -461,6 +461,10 @@ GitHub Actions runs on pull requests and pushes to `main`. Feature-branch pushes
 
 The `coverage` job runs after both the frontend and backend jobs succeed. It combines their Cobertura line-coverage reports and enforces a minimum **80% aggregate application-wide line coverage**. The job fails if either report is missing or invalid, or if aggregate coverage falls below the threshold.
 
+The `release-check` job builds and packages the release candidate on pull
+requests and pushes to `main`. It checks for prohibited files and runs the
+packaged backend and catalog seed against a fresh PostgreSQL service.
+
 Run the same checks locally from `frontend` with `npm ci`, `npm run lint`, `npm test`, and `npm run build`; from `backend`, run `python -m pip install -r requirements.txt`, `python -m ruff check --select E9,F63,F7,F82 app tests`, `python -m compileall -q app`, and `python -m pytest -q`.
 
 For detailed local coverage commands and report locations, see the [Application coverage](#application-coverage) section above.
@@ -473,6 +477,6 @@ uv pip compile --python 3.12 --python-version 3.12 --universal --no-header requi
 
 Use `--upgrade` deliberately when updating locked versions, and review and test the resulting lockfile on supported platforms.
 
-After the frontend, backend, and coverage jobs succeed on a push to `main`, the delivery job rebuilds the frontend and uploads a versioned `gonurse-rc-<run-number>-<attempt>-<commit-sha>` artifact. Open the successful workflow run under the repository's **Actions** tab and download it from **Artifacts**. Access and retention depend on the repository's GitHub settings. Pull requests and failed checks do not publish release candidates. The artifact includes the full commit SHA, built frontend, backend source, pinned dependency information, and its own local setup guide ([source](RELEASE_CANDIDATE.md)). It contains no environment files or credentials. This is a downloadable release candidate, **not a deployment**: it remains a local-only, synthetic-data-only prototype.
+After the frontend, backend, coverage, and release-check jobs succeed on a push to `main`, the delivery job rebuilds the frontend and uploads a versioned `gonurse-rc-<run-number>-<attempt>-<commit-sha>` artifact. Open the successful workflow run under the repository's **Actions** tab and download it from **Artifacts**. Access and retention depend on the repository's GitHub settings. Pull requests and failed checks do not publish release candidates. The artifact includes the full commit SHA, built frontend, backend source, catalog seed, pinned dependency information, and its own local setup guide ([source](RELEASE_CANDIDATE.md)). It contains no environment files or credentials. This is a downloadable release candidate, **not a deployment**: it remains a local-only, synthetic-data-only prototype.
 
-To enforce the checks before merging, a repository administrator can create or edit a branch protection rule or ruleset for `main` and require the `frontend`, `backend`, and `coverage` checks shown in the pull request's checks list. The exact displayed check names should be selected from a completed run. Rules availability and editing depend on repository permissions and GitHub plan; documentation alone does not enforce them.
+To enforce the checks before merging, a repository administrator can create or edit a branch protection rule or ruleset for `main` and require the `frontend`, `backend`, `coverage`, and `release-check` checks shown in the pull request's checks list. The exact displayed check names should be selected from a completed run. Rules availability and editing depend on repository permissions and GitHub plan; documentation alone does not enforce them.

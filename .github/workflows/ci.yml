@@ -115,9 +115,90 @@ jobs:
             --frontend coverage/frontend/cobertura-coverage.xml \
             --minimum 80 | tee -a "$GITHUB_STEP_SUMMARY"
 
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Prototype/frontend/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Prototype/backend/requirements.txt
+      - name: Build and package release candidate
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          (cd Prototype/frontend && npm ci && npm run build)
+          touch Prototype/backend/app/.env.test
+          bash .github/scripts/package-release-candidate.sh "$RUNNER_TEMP/gonurse-rc"
+          test -f "$RUNNER_TEMP/gonurse-rc/frontend/dist/index.html"
+          test -n "$(find "$RUNNER_TEMP/gonurse-rc/frontend/dist/assets" -type f -print -quit)"
+          test ! -e "$RUNNER_TEMP/gonurse-rc/backend/app/.env.test"
+          touch Prototype/frontend/dist/.env.test
+          if bash .github/scripts/package-release-candidate.sh "$RUNNER_TEMP/gonurse-rc-invalid"; then
+            echo "Packaging unexpectedly accepted a prohibited environment file." >&2
+            exit 1
+          fi
+          rm Prototype/frontend/dist/.env.test
+      - name: Initialize fresh release database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE gonurse_app LOGIN PASSWORD 'test-only';"
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE gonurse_app OWNER gonurse_app;"
+          for attempt in 1 2; do
+            docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/gonurse-rc/backend/profile-options.sql"
+          done
+      - name: Verify packaged application against PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://gonurse_app:test-only@127.0.0.1:5432/gonurse_app
+        run: |
+          cd "$RUNNER_TEMP/gonurse-rc/backend"
+          python -m pip install -r requirements.txt
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app.main import app
+
+          with TestClient(app) as client:
+              for path, role in (("/api/v1/profile/options", "nurse"),
+                                 ("/api/v1/opportunities/options", "admin")):
+                  response = client.get(path, headers={"X-Demo-User": role})
+                  assert response.status_code == 200, response.text
+                  options = response.json()
+                  assert {key: len(options[key]) for key in options} == {
+                      "skills": 4, "interests": 3, "availability": 5
+                  }, options
+              profile = {"skills": ["mentoring"], "interests": ["education"],
+                         "availability": ["weekday_morning"], "recommendations_opt_in": True}
+              headers = {"X-Demo-User": "nurse"}
+              assert client.put("/api/v1/profile", json=profile, headers=headers).status_code == 201
+              result = client.post("/api/v1/recommendations", json={}, headers=headers)
+              assert result.status_code == 200 and result.json()["items"], result.text
+          PY
+
   delivery:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [frontend, backend, coverage]
+    needs: [frontend, backend, coverage, release-check]
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
