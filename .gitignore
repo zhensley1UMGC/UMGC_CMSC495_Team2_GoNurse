@@ -1,3 +1,8 @@
 /.working-docs/*
 /.env
 /docker/postgres/.env
+# Generated test coverage reports
+Prototype/backend/.coverage
+Prototype/backend/coverage.xml
+Prototype/backend/htmlcov/
+Prototype/frontend/coverage/

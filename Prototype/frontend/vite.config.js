@@ -6,4 +6,15 @@ export default defineConfig({
   resolve: { dedupe: ['react', 'react-dom'] },
   server: { proxy },
   preview: { proxy },
+  test: {
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{js,jsx}'],
+      exclude: [
+        'src/**/*.test.{js,jsx}',
+        'src/main.jsx',
+      ],
+      reporter: ['text', 'cobertura', 'html'],
+    },
+  },
 });
