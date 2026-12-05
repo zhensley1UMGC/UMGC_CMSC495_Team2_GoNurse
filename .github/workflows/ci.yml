@@ -133,7 +133,9 @@ jobs:
       - name: Install frontend dependencies and build
         working-directory: Prototype/frontend
         run: |
-          if [ -n "$(find . -maxdepth 1 -name '.env*' -print -quit)" ]; then
+          env_file="$(find . -maxdepth 1 -name '.env*' -print -quit)"
+          if [ -n "$env_file" ]; then
+            echo "Frontend environment file found: $env_file" >&2
             echo "Frontend environment files must not be used in the RC build." >&2
             exit 1
           fi
