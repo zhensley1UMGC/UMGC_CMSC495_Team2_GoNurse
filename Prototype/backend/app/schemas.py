@@ -57,6 +57,14 @@ class FeedbackInput(Input):
     comment: str | None = Field(default=None, max_length=2000)
 
 
+class FeedbackSummaryOutput(BaseModel):
+    """Aggregate all-time counts without exposing individual feedback."""
+
+    helpful: int = Field(ge=0)
+    not_helpful: int = Field(ge=0)
+    declined: int = Field(ge=0)
+
+
 class ConversationTurn(BaseModel):
     """One untrusted user or assistant turn supplied for the current request."""
 
