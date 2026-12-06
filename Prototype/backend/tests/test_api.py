@@ -7,13 +7,14 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
-from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from app import database
 from app.identity import ACTORS
 from app.main import app
 from app.routers.navigator import get_navigator_provider
+from app.routers.recommendations import get_embedding_provider
 from app.services.ai_provider import (
     NavigatorResponse,
     ProviderConfigurationError,
@@ -45,15 +46,26 @@ def navigator_provider():
 
     return RecordingProvider()
 
+@pytest.fixture
+def embedding_provider():
+    """Return identical test vectors without calling an external service."""
+
+    class RecordingEmbedder:
+        def embed(self, texts):
+            return [[1.0, 0.0] for _ in texts]
+
+    return RecordingEmbedder()
+
 
 @pytest.fixture
-def client(monkeypatch, navigator_provider):
+def client(monkeypatch, navigator_provider, embedding_provider):
     """Run application startup against SQLite rather than a real PostgreSQL server."""
     # StaticPool shares the same in-memory database across request threads.
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     monkeypatch.setattr(database, "get_engine", lambda: engine)
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_navigator_provider] = lambda: navigator_provider
+    app.dependency_overrides[get_embedding_provider] = lambda: lambda: embedding_provider
     try:
         with TestClient(app) as test_client:
             yield test_client
