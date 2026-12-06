@@ -16,7 +16,6 @@ if [[ -e "$destination" ]] && [[ -n "$(find "$destination" -mindepth 1 -print -q
 fi
 
 test -f Prototype/frontend/dist/index.html
-test -f Prototype/frontend/dist/tabbed.html
 mkdir -p "$destination/frontend" "$destination/backend"
 cp -R Prototype/frontend/dist "$destination/frontend/"
 cp Prototype/frontend/package.json Prototype/frontend/package-lock.json \
