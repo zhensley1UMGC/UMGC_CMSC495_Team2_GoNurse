@@ -19,6 +19,7 @@ if [[ ! -f Prototype/frontend/dist/index.html ]]; then
   echo "Frontend build is missing dist/index.html." >&2
   exit 1
 fi
+
 mkdir -p "$destination/frontend" "$destination/backend"
 cp -R Prototype/frontend/dist "$destination/frontend/"
 cp Prototype/frontend/package.json Prototype/frontend/package-lock.json \
