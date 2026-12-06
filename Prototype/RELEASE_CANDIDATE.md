@@ -7,11 +7,25 @@ Demo identities are not real authentication. The source commit and workflow
 run are recorded in `RELEASE_INFO.txt`.
 
 The archive contains a prebuilt frontend, backend source, and dependency
-lockfiles. Install Python 3.12, Node.js 24 and npm, and PostgreSQL. Create an
-empty, dedicated local PostgreSQL database; the backend creates its own
-tables and synthetic sample listings. Never use an existing hospital or
-customer database. The connection URL uses the `postgresql+psycopg://` scheme.
-Keep credentials private and percent-encode special characters in the URL.
+lockfiles. Install Python 3.12, Node.js 24 and npm, and PostgreSQL with `psql`.
+Create a dedicated local PostgreSQL login named `gonurse_app` with a private
+password, and an empty database named `gonurse_app` owned by that login. Never
+use an existing hospital or customer database. The backend creates its other
+tables and synthetic sample listings. The connection URL uses the
+`postgresql+psycopg://` scheme. Keep credentials private and percent-encode
+special characters in the URL.
+
+Before starting the backend, initialize the profile and opportunity options
+catalog. From the extracted artifact, connect as a local PostgreSQL
+administrator (adjust host and administrator name if needed):
+
+```shell
+psql -h 127.0.0.1 -U postgres -d gonurse_app -v ON_ERROR_STOP=1 -f backend/profile-options.sql
+```
+
+The script explicitly connects to `gonurse_app`, creates the options table if
+needed, and grants the `gonurse_app` login read access. It can be rerun to
+refresh the synthetic catalog; it updates matching catalog entries.
 
 Run the following from the extracted artifact. Keep both terminals open.
 

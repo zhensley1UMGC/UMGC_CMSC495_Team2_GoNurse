@@ -15,12 +15,17 @@ if [[ -e "$destination" ]] && [[ -n "$(find "$destination" -mindepth 1 -print -q
   exit 1
 fi
 
-test -f Prototype/frontend/dist/index.html
+if [[ ! -f Prototype/frontend/dist/index.html ]]; then
+  echo "Frontend build is missing dist/index.html." >&2
+  exit 1
+fi
+
 mkdir -p "$destination/frontend" "$destination/backend"
 cp -R Prototype/frontend/dist "$destination/frontend/"
 cp Prototype/frontend/package.json Prototype/frontend/package-lock.json \
   Prototype/frontend/vite.config.js "$destination/frontend/"
 cp Prototype/backend/requirements.in Prototype/backend/requirements.txt "$destination/backend/"
+cp docker/postgres/20-profile-options.sql "$destination/backend/profile-options.sql"
 cp Prototype/RELEASE_CANDIDATE.md "$destination/README.md"
 
 while IFS= read -r -d '' file; do
