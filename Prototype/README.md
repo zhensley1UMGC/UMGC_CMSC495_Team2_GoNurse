@@ -240,6 +240,33 @@ identity-change behavior. Drafts and section selection are not saved on reload.
 The API documentation is available at `http://127.0.0.1:8000/docs`; API calls
 require an `X-Demo-User` header of `nurse`, `nurse2`, or `admin`.
 
+Administrators can inspect offline feedback totals with
+`GET /api/v1/admin/recommendation-feedback/summary`. For example:
+
+```text
+X-Demo-User: admin
+```
+
+```json
+{
+  "helpful": 0,
+  "not_helpful": 0,
+  "declined": 0
+}
+```
+
+The endpoint returns all-time counts across all stored feedback submissions.
+Repeated submissions count individually, including multiple responses for the
+same recommendation and owner. It returns only the three count fields, without
+comments, record identifiers, owner identifiers, or per-recommendation details.
+Use these aggregate values only for offline prototype evaluation; feedback does
+not change live ranking or trigger retraining.
+
+The `X-Demo-User` header selects a demo role and is not authentication. This
+prototype uses synthetic data only and is not suitable for network deployment
+or real user data. Aggregate access does not imply that small counts guarantee
+anonymity or privacy.
+
 ## Prototype rules and contract deviations
 
 - Required skills are case-insensitive exact matches, and every listed required

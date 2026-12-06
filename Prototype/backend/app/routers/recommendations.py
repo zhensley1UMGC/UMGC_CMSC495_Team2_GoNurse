@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from .. import database as db
 from ..common import OPPORTUNITY_FIELDS, audit, own_profile, owned_recommendation, public
-from ..identity import Actor, actor
-from ..schemas import FeedbackInput, RecommendationInput
+from ..identity import Actor, actor, require
+from ..schemas import FeedbackInput, FeedbackSummaryOutput, RecommendationInput
+from ..services.feedback import feedback_summary
 from ..services.recommendations import rank
 
 router = APIRouter(prefix="/api/v1")
@@ -49,3 +50,11 @@ def feedback(recommendation_id: UUID, body: FeedbackInput, current: Actor = Depe
     audit(session, current, "feedback.created", entry.id)
     session.commit()
     return public(entry, ("id", "recommendation_id", "rating", "comment", "created_at"))
+
+
+@router.get("/admin/recommendation-feedback/summary", response_model=FeedbackSummaryOutput)
+def recommendation_feedback_summary(current: Actor = Depends(actor),
+                                    session: Session = Depends(db.get_db)):
+    """Return all-time feedback counts for offline administrator evaluation."""
+    require(current, "admin")
+    return feedback_summary(session)
