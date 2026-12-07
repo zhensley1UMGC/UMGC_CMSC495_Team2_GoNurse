@@ -95,6 +95,10 @@ def test_postgresql_round_trip(monkeypatch):
             assert item["opportunity"]["title"] == "Nurse mentoring committee"
             assert client.post(f"/api/v1/recommendations/{item['id']}/feedback",
                                json={"rating": "helpful"}, headers=headers).status_code == 201
+            summary = client.get("/api/v1/admin/recommendation-feedback/summary",
+                                 headers={"X-Demo-User": "admin"})
+            assert summary.status_code == 200
+            assert summary.json() == {"helpful": 1, "not_helpful": 0, "declined": 0}
             request = client.post("/api/v1/support-requests",
                                   json={"subject": "Help", "description": "A demo request."}, headers=headers)
             assert request.status_code == 201

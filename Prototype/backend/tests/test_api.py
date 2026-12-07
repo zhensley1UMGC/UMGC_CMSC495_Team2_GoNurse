@@ -110,6 +110,90 @@ def test_profile_opt_in_eligibility_and_feedback_ownership(client, navigator_pro
     assert len(navigator_provider.calls) == call_count
 
 
+def test_feedback_summary_permissions_and_empty_counts(client):
+    path = "/api/v1/admin/recommendation-feedback/summary"
+
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=headers("unknown")).status_code == 401
+    assert client.get(path, headers=headers()).status_code == 403
+    assert client.get(path, headers=headers("nurse2")).status_code == 403
+
+    response = client.get(path, headers=headers("admin"))
+    assert response.status_code == 200
+    assert response.json() == {"helpful": 0, "not_helpful": 0, "declined": 0}
+
+
+def test_feedback_summary_counts_every_submission_without_changing_rankings(client):
+    for user in ("nurse", "nurse2"):
+        assert client.put("/api/v1/profile", json=profile(), headers=headers(user)).status_code == 201
+
+    before = client.post("/api/v1/recommendations", json={"limit": 5}, headers=headers()).json()["items"]
+    other = client.post("/api/v1/recommendations", json={"limit": 5},
+                        headers=headers("nurse2")).json()["items"]
+
+    for recommendation_id, user, rating, comment in (
+        (before[0]["id"], "nurse", "helpful", "Useful context"),
+        (before[0]["id"], "nurse", "helpful", "Still useful"),
+        (before[0]["id"], "nurse", "not_helpful", None),
+        (other[0]["id"], "nurse2", "declined", "Not now"),
+    ):
+        payload = {"rating": rating, "comment": comment}
+        response = client.post(
+            f"/api/v1/recommendations/{recommendation_id}/feedback",
+            json=payload,
+            headers=headers(user),
+        )
+        assert response.status_code == 201
+        assert response.json()["rating"] == rating
+        assert response.json()["comment"] == comment
+
+    summary = client.get(
+        "/api/v1/admin/recommendation-feedback/summary",
+        headers=headers("admin"),
+    )
+    assert summary.status_code == 200
+    assert summary.json() == {"helpful": 2, "not_helpful": 1, "declined": 1}
+    assert set(summary.json()) == {"helpful", "not_helpful", "declined"}
+    assert all(comment not in summary.text for comment in ("Useful context", "Still useful", "Not now"))
+
+    after = client.post("/api/v1/recommendations", json={"limit": 5}, headers=headers()).json()["items"]
+    ranking_fields = ("opportunity", "rank", "explanation")
+    assert [{key: item[key] for key in ranking_fields} for item in after] == [
+        {key: item[key] for key in ranking_fields} for item in before
+    ]
+    assert client.post(
+        f"/api/v1/recommendations/{before[0]['id']}/feedback",
+        json={"rating": "declined"},
+        headers=headers("nurse2"),
+    ).status_code == 404
+
+
+def test_feedback_summary_rejects_invalid_stored_rating_without_leaking_it(client, caplog):
+    invalid_rating = "private-invalid-category"
+    with Session(database.get_engine()) as session:
+        session.add(database.Feedback(
+            id=str(uuid4()),
+            owner_id=ACTORS["nurse"][0],
+            recommendation_id=str(uuid4()),
+            rating=invalid_rating,
+            comment="private feedback comment",
+        ))
+        session.commit()
+
+    with TestClient(app, raise_server_exceptions=False) as error_client:
+        response = error_client.get(
+            "/api/v1/admin/recommendation-feedback/summary",
+            headers=headers("admin"),
+        )
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert invalid_rating not in response.text
+    assert "private feedback comment" not in response.text
+    assert invalid_rating not in caplog.text
+    assert "private feedback comment" not in caplog.text
+
+
 def test_profile_options_are_grouped_ordered_and_nurse_only(client):
     """Expose the curated catalog to nurses without requiring a profile."""
     with Session(database.get_engine()) as session:

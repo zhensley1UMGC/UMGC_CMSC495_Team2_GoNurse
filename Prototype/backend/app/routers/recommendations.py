@@ -16,13 +16,14 @@ from ..common import (
     owned_recommendation,
     public,
 )
-from ..identity import Actor, actor
-from ..schemas import FeedbackInput, RecommendationInput
+from ..identity import Actor, actor, require
+from ..schemas import FeedbackInput, FeedbackSummaryOutput, RecommendationInput
 from ..services.embedding_provider import (
     EmbeddingConfigurationError,
     EmbeddingUpstreamError,
     OpenAICompatibleEmbedder,
 )
+from ..services.feedback import feedback_summary
 from ..services.hybrid_recommendations import rank_hybrid
 from ..services.recommendations import rank
 
@@ -143,3 +144,16 @@ def feedback(
         entry,
         ("id", "recommendation_id", "rating", "comment", "created_at"),
     )
+
+
+@router.get(
+    "/admin/recommendation-feedback/summary",
+    response_model=FeedbackSummaryOutput,
+)
+def recommendation_feedback_summary(
+    current: Actor = Depends(actor),
+    session: Session = Depends(db.get_db),
+):
+    """Return all-time feedback counts for offline administrator evaluation."""
+    require(current, "admin")
+    return feedback_summary(session)
