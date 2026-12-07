@@ -41,7 +41,13 @@ on wider screens and a section selector on narrow screens.
 
 **Important limitations:**
 
-- Opportunity recommendations in the current prototype use deterministic rules. The separate synthetic benchmark compares deterministic, embedding-based, and hybrid ranking approaches; its results do not affect live recommendations.
+- The application is a local, synthetic-data-only prototype, not production
+  software. Client-selected demo identities are not authentication; do not use
+  real employee or patient data or expose the app to a network.
+- Opportunity recommendations use deterministic rules. Career Navigator uses
+  an AI provider, but its responses are not guaranteed to be factually
+  grounded. The separate synthetic ranking benchmark does not change live
+  recommendations.
 
 See the [prototype README](Prototype/README.md) for Windows setup instructions,
 tests, CI and release-candidate downloads, matching rules, and known
@@ -58,5 +64,5 @@ Prototype/
   README.md   Local setup and prototype details
 ```
 
-The completed Unit 3 system design specification is intended to be added
-separately as project documentation.
+The [Unit 3 system design specification](docs/Unit%203%20Assignment%20-%20System%20Design%20Specification.docx)
+describes the proposed design and may differ from the current prototype.
