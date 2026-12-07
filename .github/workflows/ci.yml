@@ -1,3 +1,4 @@
+
 name: Build and test
 
 on:
@@ -176,24 +177,59 @@ jobs:
           cd "$RUNNER_TEMP/gonurse-rc/backend"
           python -m pip install -r requirements.txt
           python - <<'PY'
+          import hashlib
+
           from fastapi.testclient import TestClient
           from app.main import app
+          from app.routers.recommendations import get_embedding_provider
 
-          with TestClient(app) as client:
-              for path, role in (("/api/v1/profile/options", "nurse"),
-                                 ("/api/v1/opportunities/options", "admin")):
-                  response = client.get(path, headers={"X-Demo-User": role})
-                  assert response.status_code == 200, response.text
-                  options = response.json()
-                  assert {key: len(options[key]) for key in options} == {
-                      "skills": 4, "interests": 3, "availability": 5
-                  }, options
-              profile = {"skills": ["mentoring"], "interests": ["education"],
-                         "availability": ["weekday_morning"], "recommendations_opt_in": True}
-              headers = {"X-Demo-User": "nurse"}
-              assert client.put("/api/v1/profile", json=profile, headers=headers).status_code == 201
-              result = client.post("/api/v1/recommendations", json={}, headers=headers)
-              assert result.status_code == 200 and result.json()["items"], result.text
+          class TestEmbedder:
+              """Provide deterministic vectors for the packaged CI integration test."""
+
+              def embed(self, texts):
+                  vectors = []
+                  for text in texts:
+                      digest = hashlib.sha256(text.encode("utf-8")).digest()
+                      vector = [(byte / 127.5) - 1.0 for byte in digest[:8]]
+                      vectors.append(vector)
+                  return vectors
+
+          app.dependency_overrides[get_embedding_provider] = lambda: (lambda: TestEmbedder())
+
+          try:
+              with TestClient(app) as client:
+                  for path, role in (("/api/v1/profile/options", "nurse"),
+                                     ("/api/v1/opportunities/options", "admin")):
+                      response = client.get(path, headers={"X-Demo-User": role})
+                      assert response.status_code == 200, response.text
+                      options = response.json()
+                      assert {key: len(options[key]) for key in options} == {
+                          "skills": 4, "interests": 3, "availability": 5
+                      }, options
+
+                  profile = {
+                      "skills": ["mentoring"],
+                      "interests": ["education"],
+                      "availability": ["weekday_morning"],
+                      "recommendations_opt_in": True,
+                  }
+                  headers = {"X-Demo-User": "nurse"}
+
+                  profile_response = client.put(
+                      "/api/v1/profile",
+                      json=profile,
+                      headers=headers,
+                  )
+                  assert profile_response.status_code == 201, profile_response.text
+
+                  result = client.post(
+                      "/api/v1/recommendations",
+                      json={},
+                      headers=headers,
+                  )
+                  assert result.status_code == 200 and result.json()["items"], result.text
+          finally:
+              app.dependency_overrides.pop(get_embedding_provider, None)
           PY
 
   delivery:
