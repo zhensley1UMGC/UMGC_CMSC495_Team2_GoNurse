@@ -240,6 +240,33 @@ identity-change behavior. Drafts and section selection are not saved on reload.
 The API documentation is available at `http://127.0.0.1:8000/docs`; API calls
 require an `X-Demo-User` header of `nurse`, `nurse2`, or `admin`.
 
+## Using the local prototype
+
+1. Select **Nurse 1** under **Demo identity**. In **My profile**, select
+   Mentoring, Education, and Weekday mornings, enable recommendations, and
+   save the profile.
+2. Open **Opportunities** to browse the current listings. In
+   **Recommendations**, select **Generate recommendations**. The matching
+   rules require the listing's skills and schedule to match; interests affect
+   the order of eligible results.
+3. Use a recommendation's **helpful**, **not helpful**, or **declined**
+   button to record feedback. **Ask about this** opens Career Navigator with
+   that recommendation as context. With a configured AI provider, enter a
+   synthetic career question and select **Ask**. AI answers may be incorrect;
+   verify them against the listing.
+4. Open **Request human support**, enter a synthetic subject and description,
+   and submit. An AI suggestion to request support only opens the form; it
+   does not send anything automatically. View the request under **My support
+   requests**.
+5. To demonstrate the administrator workflow, switch **Demo identity** to
+   **Administrator** and open **Support request review**. Mark the request in
+   review or enter a response and close it. Switch back to Nurse 1 and refresh
+   the request list to see the response.
+
+The application does not persist the browser conversation across reloads.
+Never include sensitive information in a profile, question, feedback, or
+support request. Demo identity selection is not authentication.
+
 Administrators can inspect offline feedback totals with
 `GET /api/v1/admin/recommendation-feedback/summary`. For example:
 
@@ -281,9 +308,11 @@ anonymity or privacy.
 - Every Navigator question requires a saved nurse profile. A request may
   include `recommendation_id` to identify an existing recommendation; selecting
   one requires current opt-in, ownership, and an open listing. A missing profile
-  returns 404. When recommendations are turned off, the Navigator returns a
-  fixed response without calling the provider or sending profile/listing context.
-  Opted-out nurses must turn recommendations on to use AI career guidance.
+  returns 404. When recommendations are turned off, a question without a
+  selected recommendation returns a fixed response without calling the
+  provider or sending profile/listing context; a question with a selected
+  recommendation returns 403. Opted-out nurses must turn recommendations on
+  to use AI career guidance.
 - The Navigator sends selected profile fields, including the opt-in preference,
   and up to 20 currently open listings to the configured provider. A referenced
   listing outside that first page is added when selected. The context labels

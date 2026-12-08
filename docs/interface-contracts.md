@@ -1,20 +1,22 @@
 # GoNurse Interface Contracts
 
-**Status:** Implemented local prototype baseline; team Alpha approval pending  
-**Reviewed:** November 15, 2026  
+**Status:** Local synthetic-data prototype
+
+**Reviewed against:** main commit `afcf445` (December 7, 2026)
+
 **Purpose:** Define the JSON interface used by the React client and FastAPI backend.
 
-This revision replaces the earlier proposed routes and payloads with the
-implementation inspected in [backend endpoints and schemas](../Prototype/backend/app/main.py),
+This document describes the implementation inspected in
+[backend endpoints and schemas](../Prototype/backend/app/main.py),
 [persistence models](../Prototype/backend/app/database.py), and
-[React client](../Prototype/frontend/src/main.jsx). The November 15 review
-describes the inspected prototype baseline. Recheck the implementation against
-the actual Alpha commit before submission.
+[React client](../Prototype/frontend/src/App.jsx). Recheck it when the
+implementation changes. The interactive OpenAPI documentation is available
+at `/docs` when the backend is running.
 
 For project design context, see the
 [Unit 3 system design specification](./Unit%203%20Assignment%20-%20System%20Design%20Specification.docx).
-Planned Alpha changes are identified at the end of this document; they are not
-implemented capabilities. Use synthetic data only.
+That specification describes a proposed design, not necessarily the current
+implementation. Use synthetic data only.
 
 ## 1. Transport, identity, and common rules
 
@@ -30,8 +32,8 @@ implemented capabilities. Use synthetic data only.
   patient/employee data or rely on it for real-user security.
 - Nurse-only operations are profile read/write, recommendation generation,
   feedback, Navigator, and support creation. Admin-only operations are
-  opportunity creation/replacement and support status updates. Both roles can
-  browse permitted opportunities and support records.
+  opportunity creation/replacement, feedback summaries, and support status
+  updates. Both roles can browse permitted opportunities and support records.
 - IDs are UUID strings. Invalid UUID path/body values return `422`; a
   well-formed ID that is missing or hidden by ownership/visibility returns `404`.
 - Timestamps are ISO 8601 strings; application timestamps originate in UTC.
@@ -64,14 +66,15 @@ implemented capabilities. Use synthetic data only.
 | `PUT /api/v1/opportunities/{opportunity_id}` | Admin | `200` replaced opportunity |
 | `POST /api/v1/recommendations` | Nurse | `200` generated result set |
 | `POST /api/v1/recommendations/{recommendation_id}/feedback` | Nurse owner | `201` feedback |
+| `GET /api/v1/admin/recommendation-feedback/summary` | Admin | `200` aggregate counts |
 | `POST /api/v1/navigator/messages` | Nurse | `200` reply |
 | `POST /api/v1/support-requests` | Nurse | `201` created support request |
 | `GET /api/v1/support-requests` | Either | `200` role-filtered paginated list |
 | `GET /api/v1/support-requests/{request_id}` | Nurse owner or admin | `200` support request |
 | `PATCH /api/v1/support-requests/{request_id}` | Admin | `200` updated support request |
 
-There are no separate `/admin` routes or implemented `GET /recommendations`
-route. Recommendation generation is a state-changing `POST` that stores results.
+There is no implemented `GET /recommendations` route. Recommendation
+generation is a state-changing `POST` that stores results.
 
 ## 3. Nurse profile
 
@@ -277,6 +280,21 @@ and an administrator `403`. Feedback does not change rankings or hide listings.
 Repeated submissions create separate records. The API does not accept a
 `decision` field or `accepted` rating. Opt-out is a profile update, not feedback.
 
+### Aggregate feedback
+
+`GET /api/v1/admin/recommendation-feedback/summary` requires the demo admin
+role and returns all-time counts of feedback records:
+
+```json
+{"helpful": 2, "not_helpful": 1, "declined": 1}
+```
+
+An empty database returns zero for each category. Repeated submissions count
+separately. No comments, owners, or individual records are returned; small
+counts do not guarantee anonymity. The aggregate is for offline evaluation
+and does not change rankings or train a model. An unsupported stored rating
+produces an error rather than silently omitting that record.
+
 ## 6. Career Navigator
 
 `POST /api/v1/navigator/messages`:
@@ -289,7 +307,11 @@ Repeated submissions create separate records. The API does not accept a
 ```
 
 `message` is required, nonblank, at most 2,000 characters.
-`recommendation_id` is an optional UUID, default `null`. Response (`200`):
+`recommendation_id` is an optional UUID, default `null`. Optional `history`
+contains up to 10 alternating user/assistant turns in complete pairs, starting
+with a user turn. User turns are limited to 2,000 characters, assistant turns
+to 8,000 characters, and the total history to 25,000 characters. Omitted
+history defaults to an empty list. A representative response (`200`) is:
 
 ```json
 {
@@ -299,16 +321,26 @@ Repeated submissions create separate records. The API does not accept a
 }
 ```
 
-When a recommendation ID is supplied, the backend requires a saved profile,
-current opt-in, and ownership, then returns the stored explanation. With opt-in
-off this returns `403`; another nurse's result is hidden with `404` after the
-profile/opt-in checks.
+A saved nurse profile is required for every question. With opt-in enabled,
+the backend sends the question, bounded history, selected profile fields, and
+up to 20 currently open opportunities to the configured OpenAI-compatible
+provider. A selected recommendation adds its stored snapshot and explanation;
+it must belong to the nurse and its opportunity must still be visible. A
+referenced open opportunity can be added beyond the initial 20.
 
-Without a recommendation ID, the rule-based Navigator can explain profile
-editing or list up to five open opportunities without requiring a profile or
-opt-in. Unsupported questions return a clear limitation with
-`escalation_suggested: true`. It never creates a support request automatically.
-Both Navigator and matching currently use fixed rules, not an AI model.
+With opt-in off and no recommendation ID, the endpoint returns a fixed
+unavailable message and suggests human support without calling the provider.
+With a recommendation ID, opt-out returns `403`; another nurse's result or an
+invisible listing returns `404` after the profile/opt-in checks. The provider
+can suggest escalation, but a support request is created only when the nurse
+explicitly submits the support form.
+
+The backend validates the response shape and checks that cited opportunity IDs
+are in the supplied current context. It does **not** verify the factual
+grounding of the answer or guarantee the model follows its instructions.
+Navigator guidance is AI-backed; live recommendation ranking is deterministic.
+See the [prototype README](../Prototype/README.md#ai-provider-client) for
+provider configuration, data handling, and limitations.
 
 ## 7. Support requests
 
@@ -408,27 +440,24 @@ it is not a documented end-to-end tracing facility.
 | `404` | Missing profile/resource or resource hidden by ownership/visibility |
 | `409` | Invalid support status transition |
 | `422` | Body/path/query validation, malformed JSON, unknown fields, or missing closing response |
-| `500` | Unexpected application/dependency error |
+| `500` | Unexpected application/dependency error or Navigator input preparation failure |
+| `502` | Navigator provider unavailable or response invalid |
+| `503` | Navigator provider configuration missing or invalid |
+| `504` | Navigator provider timeout |
 
-The prototype has no implemented rate limit (`429`) or dedicated unavailable-AI
-response (`503`). Framework routing errors may use a different JSON format.
+The prototype has no implemented rate limit (`429`). Framework routing errors
+may use a different JSON format.
 Clients should check HTTP status, use `error.message` when present, provide a
 safe fallback for other failures, and never render raw internal error content.
 Do not automatically retry creation/generation/feedback requests: retries can
 create duplicate records. Hide or clear sensitive identity-specific views on
-identity changes; clear recommendation views after opt-out as an Alpha UI
-requirement, since server-side opt-out cannot retract data already delivered.
+identity changes; server-side opt-out cannot retract data already delivered.
 
-## 9. Contract verification and Alpha decisions
+## 9. Verification limitations
 
-### Evidence from this review
-
-- Inspected endpoint decorators, Pydantic inputs, returned fields, permission
-  checks, database models, and React requests against the examples above.
-- Ran [the existing API tests](../Prototype/backend/tests/test_api.py): **5 passed**
-  using isolated SQLite. These cover profile/opt-in, eligibility, feedback
-  ownership, support transitions, validation, and no implicit support creation.
-  This is focused evidence, not exhaustive verification of every example.
-- PostgreSQL runtime behavior and a real-model AI integration were not verified
-  in this review. [The PostgreSQL test](../Prototype/backend/tests/test_postgres.py)
-  requires a dedicated test database and must be run separately for release.
+The [API tests](../Prototype/backend/tests/test_api.py) use isolated SQLite
+and a mocked Navigator provider. CI also smoke-tests a packaged application
+against fresh PostgreSQL; see the workflow run for the specific commit. These
+checks do not prove a real model response or verify every contract example.
+The optional [PostgreSQL test](../Prototype/backend/tests/test_postgres.py)
+requires a dedicated test database.
